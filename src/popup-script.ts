@@ -477,7 +477,7 @@ function Render-State($state) {
   }
 }
 
-$CloseBtn.Add_Click({ $win.Close() })
+$CloseBtn.Add_Click({ Close-Popup })
 
 $RefreshBtn.Add_Click({
   Set-Banner "info" "正在扫描全部账号积分…"
@@ -532,7 +532,7 @@ $RestoreBtn.Add_Click({
 $win.Add_PreviewKeyDown({
   param($s, $e)
   if ($e.Key -eq [System.Windows.Input.Key]::Escape) {
-    $win.Close()
+    Close-Popup
   }
 })
 
@@ -561,10 +561,21 @@ $win.Add_Loaded({
   [void]$win.Activate()
 })
 
+$script:closing = $false
+function Close-Popup {
+  if ($script:closing) { return }
+  $script:closing = $true
+  try { $win.Close() } catch {}
+}
+
+$win.Add_Closing({
+  $script:closing = $true
+})
+
 $win.Add_Deactivated({
   $elapsed = ([DateTime]::UtcNow - $script:loadedAt).TotalMilliseconds
-  if ($elapsed -gt 350 -and (-not $script:busy)) {
-    $win.Close()
+  if ($elapsed -gt 350 -and (-not $script:busy) -and (-not $script:closing)) {
+    Close-Popup
   }
 })
 
