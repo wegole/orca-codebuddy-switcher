@@ -1,0 +1,110 @@
+{
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "codebuddy-switcher",
+  "name": "CodeBuddy 账号与积分",
+  "version": "1.0.0",
+  "description": "独立管理与切换 CodeBuddy 国内/海外多账号并实时扫描积分，支持底部状态栏浮窗与侧边栏面板（无需依赖第三方工具，亦可选导入 CC Switch 账号库）。",
+  "author": {
+    "name": "wegole",
+    "url": "https://github.com/wegole"
+  },
+  "repository": "https://github.com/wegole/orca-codebuddy-switcher",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "capabilities": [
+    { "kind": "storage:own" },
+    { "kind": "settings:own" },
+    { "kind": "notifications:show" }
+  ],
+  "contributes": {
+    "statusBarItems": [
+      {
+        "id": "cb-usage",
+        "icon": "bot",
+        "text": "CB 加载中...",
+        "tone": "neutral",
+        "tooltip": "CodeBuddy 账号与积分（点击弹出账号切换面板）",
+        "command": "codebuddy.openPopup"
+      }
+    ],
+    "panels": [
+      {
+        "id": "codebuddy-panel",
+        "title": "CodeBuddy 账号与积分",
+        "icon": "bot",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "commands": [
+      {
+        "id": "codebuddy.openPopup",
+        "title": "CodeBuddy: 打开账号与积分面板"
+      },
+      {
+        "id": "codebuddy.scanCredits",
+        "title": "CodeBuddy: 扫描全部账号积分"
+      },
+      {
+        "id": "codebuddy.addAccountCn",
+        "title": "CodeBuddy: 添加国内 (.cn) 新账号"
+      },
+      {
+        "id": "codebuddy.addAccountAi",
+        "title": "CodeBuddy: 添加海外 (.ai) 新账号"
+      },
+      {
+        "id": "codebuddy.importCurrent",
+        "title": "CodeBuddy: 导入当前登录账号"
+      },
+      {
+        "id": "codebuddy.dailyCheckin",
+        "title": "CodeBuddy: 国内账号每日签到"
+      }
+    ],
+    "hooks": [
+      {
+        "event": "agent.launch.before",
+        "onError": "pass"
+      }
+    ],
+    "settings": [
+      {
+        "key": "vaultPath",
+        "title": "独立账号库路径",
+        "description": "留空则默认保存在 ~/.codebuddy-switcher/accounts.json（首次使用若检测到本地已有登录态或 CC Switch 账号库会自动导入）",
+        "type": "string",
+        "default": "",
+        "placeholder": "~/.codebuddy-switcher/accounts.json"
+      },
+      {
+        "key": "authFilePath",
+        "title": "CodeBuddy 实时登录文件路径",
+        "description": "留空则自动识别 Windows / macOS / Linux 下 CodeBuddy 默认登录路径",
+        "type": "string",
+        "default": "",
+        "placeholder": "留空自动识别 Windows / macOS / Linux 路径"
+      },
+      {
+        "key": "autoScanMinutes",
+        "title": "自动扫描积分间隔（分钟，0 关闭）",
+        "description": "后台定时扫描全部账号积分并更新底部状态栏",
+        "type": "integer",
+        "default": 15,
+        "minimum": 0,
+        "maximum": 1440
+      },
+      {
+        "key": "syncLaunchEnv",
+        "title": "启动 CodeBuddy 时自动对齐国内/海外环境变量",
+        "description": "根据当前激活账号域名自动注入 CODEBUDDY_INTERNET_ENVIRONMENT (internal/external)",
+        "type": "boolean",
+        "default": true
+      }
+    ]
+  }
+}
