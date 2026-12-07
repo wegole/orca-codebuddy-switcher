@@ -392,15 +392,13 @@ export async function removeAccount(options: {
   vaultPath: string
   authFilePath: string
   targetAccountId: string
-}): Promise<{ nickname: string; domain: string }> {
+}): Promise<{ nickname: string; domain: string; clearedLive: boolean }> {
   const { vaultPath, authFilePath, targetAccountId } = options
   const lockPath = resolveLockFilePath(authFilePath)
   await waitForLockClear(lockPath)
 
   const live = readLiveAuth(authFilePath)
-  if (live.parsed?.id === targetAccountId) {
-    throw new Error('请先切换到其他账号，再移除当前激活账号')
-  }
+  const isActive = live.parsed?.id === targetAccountId
 
   const { vault, error: vaultError } = readVault(vaultPath)
   if (vaultError) {
@@ -408,17 +406,79 @@ export async function removeAccount(options: {
   }
 
   const targetEntry = vault.accounts[targetAccountId]
-  if (!targetEntry) {
+  const inVault = Boolean(targetEntry)
+  if (!isActive && !inVault) {
     throw new Error(`账号库中不存在账号: ${targetAccountId}`)
   }
 
-  const nextAccounts = { ...vault.accounts }
-  delete nextAccounts[targetAccountId]
-  writeFileAtomic(vaultPath, JSON.stringify({ version: vault.version || 1, accounts: nextAccounts }, null, 2))
+  const nickname = targetEntry?.nickname || targetEntry?.uid || live.parsed?.nickname || targetAccountId
+  const domain = targetEntry?.domain || live.parsed?.domain || ''
+
+  if (inVault) {
+    const nextAccounts = { ...vault.accounts }
+    delete nextAccounts[targetAccountId]
+    writeFileAtomic(vaultPath, JSON.stringify({ version: vault.version || 1, accounts: nextAccounts }, null, 2))
+  }
+
+  if (isActive) {
+    if (fs.existsSync(authFilePath)) {
+      fs.unlinkSync(authFilePath)
+    }
+    const loggedOutMarker = resolveLoggedOutMarkerPath(authFilePath)
+    if (fs.existsSync(loggedOutMarker)) {
+      try {
+        fs.unlinkSync(loggedOutMarker)
+      } catch {
+        // Ignore cleanup failure on marker
+      }
+    }
+  }
 
   return {
-    nickname: targetEntry.nickname || targetEntry.uid,
-    domain: targetEntry.domain
+    nickname,
+    domain,
+    clearedLive: isActive
+  }
+}
+
+export async function clearCurrentAccount(options: {
+  vaultPath: string
+  authFilePath: string
+}): Promise<{ accountId: string | null; nickname: string; domain: string; clearedLive: boolean }> {
+  const { vaultPath, authFilePath } = options
+  const lockPath = resolveLockFilePath(authFilePath)
+  await waitForLockClear(lockPath)
+
+  const live = readLiveAuth(authFilePath)
+  if (!live.parsed) {
+    if (!fs.existsSync(authFilePath)) {
+      throw new Error('当前未检测到已登录的 CodeBuddy 账号')
+    }
+    fs.unlinkSync(authFilePath)
+    const loggedOutMarker = resolveLoggedOutMarkerPath(authFilePath)
+    if (fs.existsSync(loggedOutMarker)) {
+      try {
+        fs.unlinkSync(loggedOutMarker)
+      } catch {
+        // Ignore cleanup failure on marker
+      }
+    }
+    return {
+      accountId: null,
+      nickname: '当前登录态',
+      domain: '',
+      clearedLive: true
+    }
+  }
+
+  const res = await removeAccount({
+    vaultPath,
+    authFilePath,
+    targetAccountId: live.parsed.id
+  })
+  return {
+    accountId: live.parsed.id,
+    ...res
   }
 }
 

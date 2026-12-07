@@ -71,19 +71,22 @@ function makeState(activeId: string): PluginStateSnapshot {
 }
 
 test('renders CN/AI accounts, adds account, filters tabs, switches, scans, and removes', async () => {
-  let activeId = 'uid-cn@www.codebuddy.cn'
+  let activeId: string | null = 'uid-cn@www.codebuddy.cn'
   let switchedTo: string | null = null
-  let removedId: string | null = null
+  let removedIds: string[] = []
+  let clearedCurrent = false
   let addedRegion: 'cn' | 'ai' | null = null
   let scannedAll = false
 
   const buildState = () => {
-    const base = makeState(activeId)
+    const base = makeState(activeId ?? '')
     return {
       ...base,
+      activeAccountId: activeId,
+      activeRegion: activeId ? (activeId.endsWith('.cn') ? 'cn' : 'ai') : null,
       loginPendingRegion: addedRegion,
       hasLoginStash: addedRegion !== null,
-      accounts: removedId ? base.accounts.filter((a) => a.id !== removedId) : base.accounts
+      accounts: base.accounts.filter((a) => !removedIds.includes(a.id))
     }
   }
 
@@ -108,10 +111,21 @@ test('renders CN/AI accounts, adds account, filters tabs, switches, scans, and r
         }
       },
       'cb.removeAccount': ({ accountId }) => {
-        removedId = accountId
+        removedIds = [...removedIds, accountId]
+        if (activeId === accountId) activeId = null
         return {
           ok: true,
-          message: '已从账号库移除 [海外] Bob Global',
+          message: '已移除账号',
+          state: buildState()
+        }
+      },
+      'cb.clearCurrent': () => {
+        clearedCurrent = true
+        if (activeId) removedIds = [...removedIds, activeId]
+        activeId = null
+        return {
+          ok: true,
+          message: '已清除当前账号',
           state: buildState()
         }
       },
@@ -146,15 +160,24 @@ test('renders CN/AI accounts, adds account, filters tabs, switches, scans, and r
   assert.equal(scannedAll, true)
   assert.ok(view.find({ text: /积分扫描完成：2\/2 个账号成功/ }))
 
-  // Switch back to CN so we can test removing the inactive AI account
+  // Switch back to CN so we can test 2-click removing the inactive AI account
   await view.press({ text: '切换至此账号' })
   await view.press({ text: '移除' })
-  assert.equal(removedId, 'uid-ai@www.codebuddy.ai')
+  assert.equal(removedIds.length, 0)
+  await view.press({ text: '确认移除?' })
+  assert.deepEqual(removedIds, ['uid-ai@www.codebuddy.ai'])
   assert.equal(view.find({ type: 'Text', text: 'Bob Global' }), null)
 
   // Filter to CN tab
   await view.select({ label: '账号区域筛选' }, 'cn')
   assert.ok(view.find({ type: 'Text', text: 'Alice CN' }))
+
+  // 2-click 清除当前账号
+  await view.press({ text: '清除当前账号' })
+  assert.equal(clearedCurrent, false)
+  await view.press({ text: '确认清除?' })
+  assert.equal(clearedCurrent, true)
+  assert.equal(view.find({ type: 'Text', text: 'Alice CN' }), null)
 
   assert.deepEqual(view.errors, [])
   assert.deepEqual(view.refusals, [])

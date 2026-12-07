@@ -30,6 +30,7 @@ type RegionFilter = 'all' | 'cn' | 'ai'
 const stateAtom = atom<PluginStateSnapshot | null>(null)
 const loadingAtom = atom<boolean>(true)
 const busyActionAtom = atom<string | null>(null)
+const confirmKeyAtom = atom<string | null>(null)
 const feedbackAtom = atom<{ tone: 'success' | 'danger' | 'info'; message: string } | null>(null)
 const filterTabAtom = atom<RegionFilter>('codebuddy-region-filter', 'all', { persist: 'plugin' })
 
@@ -71,6 +72,7 @@ async function loadState(): Promise<void> {
 }
 
 async function runAction(label: string, fn: () => Promise<ActionResult>): Promise<void> {
+  set(confirmKeyAtom, null)
   set(busyActionAtom, label)
   try {
     const res = await fn()
@@ -101,7 +103,8 @@ export function setup(ctx: PanelContext): void {
 
 function renderAccountList(
   accounts: AccountView[],
-  busy: string | null
+  busy: string | null,
+  confirmKey: string | null
 ) {
   if (accounts.length === 0) {
     return (
@@ -192,22 +195,31 @@ function renderAccountList(
                     签到
                   </Button>
                 ) : null}
-                {!acc.isActive && acc.isInVault ? (
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    tone="danger"
-                    icon="delete"
-                    disabled={busy !== null}
-                    onPress={() =>
-                      void runAction(`remove:${acc.id}`, () =>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  tone="danger"
+                  icon="delete"
+                  disabled={busy !== null}
+                  onPress={() => {
+                    const key = `remove:${acc.id}`
+                    if (confirmKey === key) {
+                      void runAction(key, () =>
                         plugin.request('cb.removeAccount', { accountId: acc.id })
                       )
+                    } else {
+                      set(confirmKeyAtom, key)
                     }
-                  >
-                    移除
-                  </Button>
-                ) : null}
+                  }}
+                >
+                  {confirmKey === `remove:${acc.id}`
+                    ? acc.isActive
+                      ? '确认清除?'
+                      : '确认移除?'
+                    : acc.isActive
+                      ? '清除'
+                      : '移除'}
+                </Button>
               </Row>
             </Stack>
           </Box>
@@ -221,6 +233,7 @@ export default function Panel() {
   const state = read(stateAtom)
   const loading = read(loadingAtom)
   const busy = read(busyActionAtom)
+  const confirmKey = read(confirmKeyAtom)
   const feedback = read(feedbackAtom)
   const filterTab = read(filterTabAtom)
 
@@ -342,6 +355,24 @@ export default function Panel() {
         >
           国内签到
         </Button>
+        {active ? (
+          <Button
+            variant="ghost"
+            tone="danger"
+            size="sm"
+            icon="delete"
+            disabled={busy !== null}
+            onPress={() => {
+              if (confirmKey === 'clearCurrent') {
+                void runAction('clearCurrent', () => plugin.request('cb.clearCurrent'))
+              } else {
+                set(confirmKeyAtom, 'clearCurrent')
+              }
+            }}
+          >
+            {confirmKey === 'clearCurrent' ? '确认清除?' : '清除当前账号'}
+          </Button>
+        ) : null}
         {state.ccSwitchAvailable ? (
           <Button
             variant="ghost"
@@ -411,13 +442,13 @@ export default function Panel() {
         }}
       >
         <Tab value="all" label={`全部 (${state.accounts.length})`}>
-          {renderAccountList(filteredAccounts, busy)}
+          {renderAccountList(filteredAccounts, busy, confirmKey)}
         </Tab>
         <Tab value="cn" label={`国内 (${cnAccounts.length})`}>
-          {renderAccountList(cnAccounts, busy)}
+          {renderAccountList(cnAccounts, busy, confirmKey)}
         </Tab>
         <Tab value="ai" label={`海外 (${aiAccounts.length})`}>
-          {renderAccountList(aiAccounts, busy)}
+          {renderAccountList(aiAccounts, busy, confirmKey)}
         </Tab>
       </Tabs>
 

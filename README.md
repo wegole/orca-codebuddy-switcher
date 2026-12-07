@@ -31,9 +31,10 @@ orca plugin dev load /path/to/orca-codebuddy-switcher
 2. **独立多账号登录与管理**
    - 点击 **`+ 国内账号`** 或 **`+ 海外账号`**：自动将当前账号备份至账号库并暂存登录态，随后打开配置好 `CODEBUDDY_INTERNET_ENVIRONMENT` 的终端引导运行 `/login`；登录成功后自动捕获保存并扫描积分；
    - 若中途取消登录，可点击 **`恢复原账号`** 一键还原。
-3. **安全原子切换与 Token 保活**
+3. **安全原子切换、清除当前账号与 Token 保活**
    - 切换前检测 CodeBuddy 写入锁文件 `.Tencent-Cloud.coding-copilot.info.workbuddy.lock`；
-   - 自动将当前正在使用的账号（含刷新后的新 token）回存进独立账号库，清理 `.logged-out` 标记，再以临时文件 + `rename` 原子替换登录文件。
+   - 自动将当前正在使用的账号（含刷新后的新 token）回存进独立账号库，清理 `.logged-out` 标记，再以临时文件 + `rename` 原子替换登录文件；
+   - 支持**双次确认清除账号**：每行账号均有独立的「移除 / 清除」按钮，底部与侧边栏均提供「清除当前账号」按钮（需点击两次确认防误删），清除当前账号会同时从账号库移除并删除本地登录文件（不自动切到别的号）。
 4. **精准积分扫描与国内每日签到**
    - 直接请求官方 `/billing/meter/get-user-resource-summary`（异常自动回退 `get-user-resource`）；
    - 海外站 `.ai` 自动使用 IPv4 + Keep-Alive TLS 复用与自动重试；

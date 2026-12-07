@@ -146,6 +146,14 @@ try {
           </Button>
         </Grid>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button x:Name="ClearCurrentBtn" Content="清除当前账号" Cursor="Hand" Margin="0,0,6,0"
+                  Padding="9,4" FontSize="11" Foreground="#FCA5A5" Background="#2E1518" BorderBrush="#7F1D1D" BorderThickness="1">
+            <Button.Resources>
+              <Style TargetType="Border">
+                <Setter Property="CornerRadius" Value="6"/>
+              </Style>
+            </Button.Resources>
+          </Button>
           <Button x:Name="CheckinBtn" Content="国内签到" Cursor="Hand" Margin="0,0,6,0"
                   Padding="9,4" FontSize="11" Foreground="#D4D4D8" Background="#27272A" BorderBrush="#3F3F46" BorderThickness="1">
             <Button.Resources>
@@ -182,12 +190,46 @@ $FooterTime = $win.FindName("FooterTime")
 $AddCnBtn = $win.FindName("AddCnBtn")
 $AddAiBtn = $win.FindName("AddAiBtn")
 $RestoreBtn = $win.FindName("RestoreBtn")
+$ClearCurrentBtn = $win.FindName("ClearCurrentBtn")
 $CheckinBtn = $win.FindName("CheckinBtn")
 $ImportBtn = $win.FindName("ImportBtn")
 
 $script:busy = $false
+$script:hasActiveAccount = $false
 $script:loadedAt = [DateTime]::UtcNow
 $script:switchButtons = New-Object System.Collections.ArrayList
+$script:confirmKey = ""
+$script:confirmBtn = $null
+$script:confirmDefaultText = ""
+$script:confirmTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:confirmTimer.Interval = [TimeSpan]::FromSeconds(4)
+$script:confirmTimer.Add_Tick({
+  Reset-Confirm
+})
+
+function Reset-Confirm {
+  $script:confirmTimer.Stop()
+  if ($null -ne $script:confirmBtn -and -not [string]::IsNullOrWhiteSpace($script:confirmDefaultText)) {
+    $script:confirmBtn.Content = $script:confirmDefaultText
+  }
+  $script:confirmKey = ""
+  $script:confirmBtn = $null
+  $script:confirmDefaultText = ""
+}
+
+function Invoke-WithConfirm([string]$key, $btn, [string]$defaultText, [string]$confirmText, [ScriptBlock]$onConfirmed) {
+  if ($script:confirmKey -eq $key) {
+    Reset-Confirm
+    & $onConfirmed
+    return
+  }
+  Reset-Confirm
+  $script:confirmKey = $key
+  $script:confirmBtn = $btn
+  $script:confirmDefaultText = $defaultText
+  $btn.Content = $confirmText
+  $script:confirmTimer.Start()
+}
 
 function BrushFromHex([string]$hex) {
   return (New-Object System.Windows.Media.BrushConverter).ConvertFromString($hex)
@@ -228,6 +270,7 @@ function Set-Busy([bool]$isBusy, [string]$busyHint = "") {
   $AddCnBtn.IsEnabled = -not $isBusy
   $AddAiBtn.IsEnabled = -not $isBusy
   $RestoreBtn.IsEnabled = -not $isBusy
+  $ClearCurrentBtn.IsEnabled = (-not $isBusy) -and $script:hasActiveAccount
   $CheckinBtn.IsEnabled = -not $isBusy
   $ImportBtn.IsEnabled = -not $isBusy
   foreach ($b in $script:switchButtons) {
@@ -278,8 +321,12 @@ function Start-AsyncApi([string]$Method, [string]$Path, [string]$JsonBody, [stri
 }
 
 function Render-State($state) {
+  Reset-Confirm
   $AccountList.Children.Clear()
   $script:switchButtons.Clear()
+
+  $script:hasActiveAccount = ($null -ne $state -and -not [string]::IsNullOrWhiteSpace([string]$state.activeAccountId))
+  $ClearCurrentBtn.IsEnabled = (-not $script:busy) -and $script:hasActiveAccount
 
   $accounts = @()
   if ($null -ne $state -and $null -ne $state.accounts) {
@@ -424,14 +471,20 @@ function Render-State($state) {
 
     [void]$grid.Children.Add($left)
 
-    # Right control: active badge OR explicit Switch button
+    # Right controls: active badge / Switch button + Remove button
+    $rightPanel = New-Object System.Windows.Controls.StackPanel
+    $rightPanel.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+    $rightPanel.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+    [System.Windows.Controls.Grid]::SetColumn($rightPanel, 1)
+
     if ($isActive) {
       $activePill = New-Object System.Windows.Controls.Border
       $activePill.Background = BrushFromHex "#14532D"
       $activePill.BorderBrush = BrushFromHex "#22C55E"
       $activePill.BorderThickness = New-Object System.Windows.Thickness(1)
       $activePill.CornerRadius = New-Object System.Windows.CornerRadius(6)
-      $activePill.Padding = New-Object System.Windows.Thickness(10, 5, 10, 5)
+      $activePill.Padding = New-Object System.Windows.Thickness(9, 5, 9, 5)
+      $activePill.Margin = New-Object System.Windows.Thickness(0, 0, 5, 0)
       $activePill.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
       $activeTb = New-Object System.Windows.Controls.TextBlock
       $activeTb.Text = "✓ 当前"
@@ -439,14 +492,14 @@ function Render-State($state) {
       $activeTb.FontSize = 11.5
       $activeTb.FontWeight = [System.Windows.FontWeights]::SemiBold
       $activePill.Child = $activeTb
-      [System.Windows.Controls.Grid]::SetColumn($activePill, 1)
-      [void]$grid.Children.Add($activePill)
+      [void]$rightPanel.Children.Add($activePill)
     } else {
       $swBtn = New-Object System.Windows.Controls.Button
       $swBtn.Content = if ($isInVault) { "切换" } else { "未入库" }
       $swBtn.IsEnabled = $isInVault -and (-not $script:busy)
       $swBtn.Cursor = [System.Windows.Input.Cursors]::Hand
-      $swBtn.Padding = New-Object System.Windows.Thickness(12, 5, 12, 5)
+      $swBtn.Padding = New-Object System.Windows.Thickness(11, 5, 11, 5)
+      $swBtn.Margin = New-Object System.Windows.Thickness(0, 0, 5, 0)
       $swBtn.FontSize = 11.5
       $swBtn.FontWeight = [System.Windows.FontWeights]::SemiBold
       $swBtn.Foreground = BrushFromHex "#FFFFFF"
@@ -459,6 +512,7 @@ function Render-State($state) {
 
       $targetId = [string]$acc.id
       $swBtn.Add_Click({
+        Reset-Confirm
         $payload = (@{ accountId = $targetId } | ConvertTo-Json -Compress)
         Start-AsyncApi "POST" "/switch" $payload "切号中…" {
           param($res)
@@ -468,9 +522,42 @@ function Render-State($state) {
       }.GetNewClosure())
 
       [void]$script:switchButtons.Add($swBtn)
-      [System.Windows.Controls.Grid]::SetColumn($swBtn, 1)
-      [void]$grid.Children.Add($swBtn)
+      [void]$rightPanel.Children.Add($swBtn)
     }
+
+    $remLabel = if ($isActive) { "清除" } else { "移除" }
+    $remBtn = New-Object System.Windows.Controls.Button
+    $remBtn.Content = $remLabel
+    $remBtn.IsEnabled = -not $script:busy
+    $remBtn.Cursor = [System.Windows.Input.Cursors]::Hand
+    $remBtn.Padding = New-Object System.Windows.Thickness(8, 5, 8, 5)
+    $remBtn.FontSize = 11
+    $remBtn.Foreground = if ($isActive) { BrushFromHex "#FCA5A5" } else { BrushFromHex "#A1A1AA" }
+    $remBtn.Background = if ($isActive) { BrushFromHex "#2E1518" } else { BrushFromHex "#27272A" }
+    $remBtn.BorderBrush = if ($isActive) { BrushFromHex "#7F1D1D" } else { BrushFromHex "#3F3F46" }
+    $remBtn.BorderThickness = New-Object System.Windows.Thickness(1)
+    $remBtn.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+    $remStyle = New-Object System.Windows.Style([System.Windows.Controls.Border])
+    $remStyle.Setters.Add((New-Object System.Windows.Setter([System.Windows.Controls.Border]::CornerRadiusProperty, (New-Object System.Windows.CornerRadius(6)))))
+    [void]$remBtn.Resources.Add([System.Windows.Controls.Border], $remStyle)
+
+    $removeId = [string]$acc.id
+    $removeBtnRef = $remBtn
+    $removeDefault = $remLabel
+    $remBtn.Add_Click({
+      Invoke-WithConfirm "remove:$removeId" $removeBtnRef $removeDefault "确认?" {
+        $payload = (@{ accountId = $removeId } | ConvertTo-Json -Compress)
+        Start-AsyncApi "POST" "/remove" $payload "移除中…" {
+          param($res)
+          if ($null -ne $res.state) { Render-State $res.state }
+          if ($res.ok) { Set-Banner "ok" "✓ $($res.message)" } else { Set-Banner "err" "$($res.message)" }
+        }
+      }.GetNewClosure()
+    }.GetNewClosure())
+
+    [void]$script:switchButtons.Add($remBtn)
+    [void]$rightPanel.Children.Add($remBtn)
+    [void]$grid.Children.Add($rightPanel)
 
     $card.Child = $grid
     [void]$AccountList.Children.Add($card)
@@ -522,10 +609,21 @@ $AddAiBtn.Add_Click({
 })
 
 $RestoreBtn.Add_Click({
+  Reset-Confirm
   Start-AsyncApi "POST" "/restore-stash" "{}" "恢复中…" {
     param($res)
     if ($null -ne $res.state) { Render-State $res.state }
     if ($res.ok) { Set-Banner "ok" "✓ $($res.message)" } else { Set-Banner "err" "$($res.message)" }
+  }
+})
+
+$ClearCurrentBtn.Add_Click({
+  Invoke-WithConfirm "clear-current" $ClearCurrentBtn "清除当前账号" "确认清除?" {
+    Start-AsyncApi "POST" "/clear-current" "{}" "清除中…" {
+      param($res)
+      if ($null -ne $res.state) { Render-State $res.state }
+      if ($res.ok) { Set-Banner "ok" "✓ $($res.message)" } else { Set-Banner "err" "$($res.message)" }
+    }
   }
 })
 

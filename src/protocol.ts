@@ -66,6 +66,7 @@ declare module 'orca' {
     'cb.startAddAccount': { input: { region: 'cn' | 'ai' }; output: ActionResult }
     'cb.restoreStash': { output: ActionResult }
     'cb.removeAccount': { input: { accountId: string }; output: ActionResult }
+    'cb.clearCurrent': { output: ActionResult }
     'cb.dailyCheckin': { input?: { accountId?: string }; output: ActionResult }
   }
   interface PluginPanelEvents {

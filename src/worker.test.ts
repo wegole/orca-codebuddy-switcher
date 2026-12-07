@@ -375,7 +375,7 @@ test('scans credits with retry on transient TLS error and caches results in stor
   }
 })
 
-test('cb.removeAccount refuses active account and removes inactive account from vault and cache', async () => {
+test('cb.removeAccount removes inactive and active accounts and cb.clearCurrent signs out cleanly', async () => {
   const fx = createTempFixture()
   try {
     const host = mockHost({
@@ -387,6 +387,18 @@ test('cb.removeAccount refuses active account and removes inactive account from 
       },
       storage: {
         creditsCache: {
+          'uid-cn-1@www.codebuddy.cn': {
+            total: 1630.95,
+            planName: '体验版',
+            isPaid: false,
+            baseRemain: 500,
+            baseTotal: 500,
+            bonusRemain: 1130.95,
+            bonusTotal: 3129,
+            packageCount: 2,
+            queriedAt: 1796550000000,
+            status: 'ok'
+          },
           'uid-ai-1@www.codebuddy.ai': {
             total: 250,
             planName: 'Free',
@@ -405,20 +417,30 @@ test('cb.removeAccount refuses active account and removes inactive account from 
 
     const worker = await mountWorker(workerModule, { host })
 
-    const activeFail = await worker.request('cb.removeAccount', { accountId: 'uid-cn-1@www.codebuddy.cn' })
-    assert.equal(activeFail.ok, false)
-    assert.match(activeFail.message, /请先切换到其他账号/)
+    // Remove inactive AI account
+    const removedInactive = await worker.request('cb.removeAccount', { accountId: 'uid-ai-1@www.codebuddy.ai' })
+    assert.equal(removedInactive.ok, true)
+    assert.equal(removedInactive.state.accounts.length, 1)
+    assert.equal(removedInactive.state.activeAccountId, 'uid-cn-1@www.codebuddy.cn')
+    assert.equal(fs.existsSync(fx.authFilePath), true)
 
-    const removed = await worker.request('cb.removeAccount', { accountId: 'uid-ai-1@www.codebuddy.ai' })
-    assert.equal(removed.ok, true)
-    assert.equal(removed.state.accounts.length, 1)
-    assert.equal(removed.state.accounts[0]?.id, 'uid-cn-1@www.codebuddy.cn')
+    // Remove currently active CN account via cb.clearCurrent -> deletes vault entry + live auth file
+    const cleared = await worker.request('cb.clearCurrent')
+    assert.equal(cleared.ok, true)
+    assert.equal(cleared.state.accounts.length, 0)
+    assert.equal(cleared.state.activeAccountId, null)
+    assert.equal(fs.existsSync(fx.authFilePath), false)
 
     const vaultAfter = JSON.parse(fs.readFileSync(fx.vaultPath, 'utf8'))
-    assert.equal(vaultAfter.accounts['uid-ai-1@www.codebuddy.ai'], undefined)
+    assert.deepEqual(vaultAfter.accounts, {})
 
     const persisted = host.data().storage as { creditsCache?: Record<string, unknown> }
-    assert.equal(persisted.creditsCache?.['uid-ai-1@www.codebuddy.ai'], undefined)
+    assert.deepEqual(persisted.creditsCache, {})
+
+    // Calling cb.clearCurrent when already logged out returns ok: false cleanly
+    const emptyClear = await worker.request('cb.clearCurrent')
+    assert.equal(emptyClear.ok, false)
+    assert.match(emptyClear.message, /未检测到已登录/)
 
     await worker.deactivate()
   } finally {
@@ -547,6 +569,21 @@ test('status bar click opens authenticated popup server without blind switching'
     const swJson = (await swRes.json()) as { ok: boolean; state: PluginStateSnapshot }
     assert.equal(swJson.ok, true)
     assert.equal(swJson.state.activeAccountId, 'uid-ai-1@www.codebuddy.ai')
+
+    // Loopback POST /clear-current clears the newly active AI account
+    const clearRes = await fetch(`http://127.0.0.1:${info.port}/clear-current`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${info.token}`,
+        'Content-Type': 'application/json'
+      },
+      body: '{}'
+    })
+    assert.equal(clearRes.status, 200)
+    const clearJson = (await clearRes.json()) as { ok: boolean; state: PluginStateSnapshot }
+    assert.equal(clearJson.ok, true)
+    assert.equal(clearJson.state.activeAccountId, null)
+    assert.equal(fs.existsSync(fx.authFilePath), false)
 
     await worker.deactivate()
   } finally {

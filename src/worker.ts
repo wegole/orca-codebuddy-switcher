@@ -5,6 +5,7 @@ import * as http from 'node:http'
 import * as path from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import {
+  clearCurrentAccount,
   importCurrentAccount,
   importFromCcSwitch,
   parseLiveAuthPayload,
@@ -613,10 +614,41 @@ async function performRemoveAccount(
       creditsCache = nextCache
       await persistCredits(orca)
     }
-    const msg = `已从账号库移除 [${regionShortLabel(removed.domain.endsWith('.cn') ? 'cn' : 'ai')}] ${removed.nickname}`
+    const regionText = removed.domain ? `[${regionShortLabel(removed.domain.endsWith('.cn') ? 'cn' : 'ai')}] ` : ''
+    const msg = removed.clearedLive
+      ? `已清除当前账号 ${regionText}${removed.nickname}（已退出本地登录态）`
+      : `已从账号库移除 ${regionText}${removed.nickname}`
     const state = await broadcastState(orca)
     if (notify) {
       await orca.host.call('notifications.show', { title: 'CodeBuddy 移除账号', body: msg }).catch(() => {})
+    }
+    return { ok: true, message: msg, state }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    const state = await broadcastState(orca)
+    return { ok: false, message: msg, state }
+  }
+}
+
+async function performClearCurrent(orca: OrcaWorkerApi, notify = false): Promise<ActionResult> {
+  const settings = await readPluginSettings(orca)
+  stopLoginWatcher()
+  try {
+    const cleared = await clearCurrentAccount({
+      vaultPath: settings.vaultPath,
+      authFilePath: settings.authFilePath
+    })
+    if (cleared.accountId && cleared.accountId in creditsCache) {
+      const nextCache = { ...creditsCache }
+      delete nextCache[cleared.accountId]
+      creditsCache = nextCache
+      await persistCredits(orca)
+    }
+    const regionText = cleared.domain ? `[${regionShortLabel(cleared.domain.endsWith('.cn') ? 'cn' : 'ai')}] ` : ''
+    const msg = `已清除当前账号 ${regionText}${cleared.nickname}（已退出本地登录态）`
+    const state = await broadcastState(orca)
+    if (notify) {
+      await orca.host.call('notifications.show', { title: 'CodeBuddy 清除当前账号', body: msg }).catch(() => {})
     }
     return { ok: true, message: msg, state }
   } catch (err) {
@@ -777,6 +809,10 @@ async function ensurePopupServer(orca: OrcaWorkerApi): Promise<{ port: number; t
           sendJson(200, await performRemoveAccount(orca, accountId, false))
           return
         }
+        if (urlPath === '/clear-current') {
+          sendJson(200, await performClearCurrent(orca, false))
+          return
+        }
       }
 
       sendJson(404, { ok: false, message: 'Not found' })
@@ -911,6 +947,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   orca.panels.handle('cb.startAddAccount', async ({ region }) => performStartAddAccount(orca, region, false))
   orca.panels.handle('cb.restoreStash', async () => performRestoreStash(orca, false))
   orca.panels.handle('cb.removeAccount', async ({ accountId }) => performRemoveAccount(orca, accountId, false))
+  orca.panels.handle('cb.clearCurrent', async () => performClearCurrent(orca, false))
   orca.panels.handle('cb.dailyCheckin', async (input) => performDailyCheckin(orca, input?.accountId, false))
 
   orca.commands.register('codebuddy.openPopup', async () => toggleAccountPopup(orca))
