@@ -180,21 +180,19 @@ function renderAccountList(
                 >
                   测积分
                 </Button>
-                {acc.region === 'cn' ? (
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    icon="star"
-                    disabled={busy !== null}
-                    onPress={() =>
-                      void runAction(`checkin:${acc.id}`, () =>
-                        plugin.request('cb.dailyCheckin', { accountId: acc.id })
-                      )
-                    }
-                  >
-                    签到
-                  </Button>
-                ) : null}
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  icon="star"
+                  disabled={busy !== null}
+                  onPress={() =>
+                    void runAction(`checkin:${acc.id}`, () =>
+                      plugin.request('cb.dailyCheckin', { accountId: acc.id }, { timeoutMs: 120000 })
+                    )
+                  }
+                >
+                  签到
+                </Button>
                 <Button
                   size="xs"
                   variant="ghost"
@@ -351,9 +349,13 @@ export default function Panel() {
           size="sm"
           icon="star"
           disabled={busy !== null}
-          onPress={() => void runAction('checkinAll', () => plugin.request('cb.dailyCheckin', {}))}
+          onPress={() =>
+            void runAction('checkinAll', () =>
+              plugin.request('cb.dailyCheckin', {}, { timeoutMs: 120000 })
+            )
+          }
         >
-          国内签到
+          每日签到
         </Button>
         {active ? (
           <Button

@@ -590,3 +590,72 @@ test('status bar click opens authenticated popup server without blind switching'
     fs.rmSync(fx.dir, { recursive: true, force: true })
   }
 })
+
+test('cb.dailyCheckin calls checkin for CN and sends hi via glm-5.3-flash for both CN and AI accounts', async () => {
+  const fx = createTempFixture()
+  try {
+    const checkinUrls: string[] = []
+    const pingCalls: Array<{ id: string; region: string; model: string; prompt: string }> = []
+
+    const mockPost: HttpPostFn = async (url) => {
+      if (url.includes('/daily-checkin')) {
+        checkinUrls.push(url)
+        return { status: 200, body: JSON.stringify({ code: 0, msg: 'OK' }) }
+      }
+      if (url.includes('/get-user-resource-summary')) {
+        return {
+          status: 200,
+          body: JSON.stringify({
+            code: 0,
+            data: {
+              TotalCredits: '1839.02',
+              SubscriptionPackageName: '体验版',
+              IsPaidUser: false,
+              Packages: [{}],
+              CreditGroups: [{ Kind: 'plan_base', CycleRemainCapacity: '500', CycleTotalCapacity: '500' }]
+            }
+          })
+        }
+      }
+      return { status: 404, body: '{}' }
+    }
+
+    workerModule.setHttpPostForTests(mockPost, 0)
+    workerModule.setActivePingForTests(async ({ auth, rawText, model, prompt }) => {
+      assert.ok(rawText.includes(auth.uid))
+      pingCalls.push({ id: auth.id, region: auth.region, model, prompt })
+      return { ok: true, message: `${prompt}✓` }
+    })
+
+    const host = mockHost({
+      settings: {
+        vaultPath: fx.vaultPath,
+        authFilePath: fx.authFilePath,
+        autoScanMinutes: 0,
+        syncLaunchEnv: true
+      }
+    })
+
+    const worker = await mountWorker(workerModule, { host })
+    const res = await worker.request('cb.dailyCheckin', {})
+    assert.equal(res.ok, true)
+    assert.match(res.message, /每日签到 \(2\/2\)/)
+    assert.match(res.message, /Alice CN\(签到✓·hi✓\)/)
+    assert.match(res.message, /Bob Global\(hi✓\)/)
+
+    assert.deepEqual(checkinUrls, ['https://www.codebuddy.cn/billing/meter/daily-checkin'])
+    assert.equal(pingCalls.length, 2)
+    for (const p of pingCalls) {
+      assert.equal(p.model, 'glm-5.3-flash')
+      assert.equal(p.prompt, 'hi')
+    }
+
+    // Live active auth file must stay untouched (CN account)
+    const liveNow = JSON.parse(fs.readFileSync(fx.authFilePath, 'utf8'))
+    assert.equal(liveNow.account.uid, 'uid-cn-1')
+
+    await worker.deactivate()
+  } finally {
+    fs.rmSync(fx.dir, { recursive: true, force: true })
+  }
+})

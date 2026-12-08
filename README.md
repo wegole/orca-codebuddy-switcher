@@ -35,10 +35,10 @@ orca plugin dev load /path/to/orca-codebuddy-switcher
    - 切换前检测 CodeBuddy 写入锁文件 `.Tencent-Cloud.coding-copilot.info.workbuddy.lock`；
    - 自动将当前正在使用的账号（含刷新后的新 token）回存进独立账号库，清理 `.logged-out` 标记，再以临时文件 + `rename` 原子替换登录文件；
    - 支持**双次确认清除账号**：每行账号均有独立的「移除 / 清除」按钮，底部与侧边栏均提供「清除当前账号」按钮（需点击两次确认防误删），清除当前账号会同时从账号库移除并删除本地登录文件（不自动切到别的号）。
-4. **精准积分扫描与国内每日签到**
+4. **精准积分扫描与全账号每日签到（含 `GLM-5.3-Flash` 保活发信）**
    - 直接请求官方 `/billing/meter/get-user-resource-summary`（异常自动回退 `get-user-resource`）；
    - 海外站 `.ai` 自动使用 IPv4 + Keep-Alive TLS 复用与自动重试；
-   - 支持国内站账号每日签到（`/billing/meter/daily-checkin`）。
+   - 点击 **每日签到** 会自动为所有账号并发执行：**国内站**调用 `/billing/meter/daily-checkin` 并以独立临时沙盒通过 `codebuddy` CLI（模型 `glm-5.3-flash`）发送 `hi` 以触发 28 天连续签到收益；**海外站**以独立临时沙盒通过 `glm-5.3-flash` 发送 `hi` 满足次日活跃奖励条件（全程不修改当前正在使用的本地登录文件）。
 5. **启动环境自动对齐 Hook**
    - 通过 `agent.launch.before` 在 Orca 启动 `codebuddy` Agent（且未显式使用 `CODEBUDDY_API_KEY`）时，自动将 `CODEBUDDY_INTERNET_ENVIRONMENT` 设为当前账号对应的 `internal`（国内）或 `external`（海外）。
 

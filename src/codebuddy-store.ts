@@ -1,8 +1,20 @@
+import { spawn } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as https from 'node:https'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import type { CodeBuddyRegion, CreditSnapshot } from './protocol'
+
+export const DEFAULT_PING_MODEL = 'glm-5.3-flash'
+export const DEFAULT_PING_PROMPT = 'hi'
+
+export type ActivePingFn = (options: {
+  auth: ParsedLiveAuth
+  rawText: string
+  model: string
+  prompt: string
+  timeoutMs?: number
+}) => Promise<{ ok: boolean; message: string }>
 
 export type LiveAuthAccount = {
   uid: string
@@ -113,8 +125,9 @@ export function resolveAuthFilePath(
     return path.join(localAppData, 'CodeBuddyExtension', 'Data', 'Public', 'auth', 'Tencent-Cloud.coding-copilot.info')
   }
   if (platform === 'darwin') {
+    const macHome = env.HOME || os.homedir()
     return path.join(
-      os.homedir(),
+      macHome,
       'Library',
       'Application Support',
       'CodeBuddyExtension',
@@ -124,7 +137,7 @@ export function resolveAuthFilePath(
       'Tencent-Cloud.coding-copilot.info'
     )
   }
-  const xdgData = env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share')
+  const xdgData = env.XDG_DATA_HOME || path.join(env.HOME || os.homedir(), '.local', 'share')
   return path.join(xdgData, 'CodeBuddyExtension', 'Data', 'Public', 'auth', 'Tencent-Cloud.coding-copilot.info')
 }
 
@@ -982,24 +995,169 @@ export async function scanAccountsByRegion(
 
 export async function runDailyCheckin(
   auth: ParsedLiveAuth,
-  httpPost: HttpPostFn = defaultHttpsPost
-): Promise<{ ok: boolean; message: string }> {
+  httpPost?: HttpPostFn
+): Promise<{ ok: boolean; alreadyCheckedIn?: boolean; message: string }> {
   if (auth.region !== 'cn') {
-    return { ok: false, message: '仅国内站 (.cn) 账号支持每日签到，海外站为次日活跃自动发放' }
+    return { ok: false, message: '仅国内站 (.cn) 账号支持每日签到' }
   }
+  const scoped = httpPost ? null : createKeepAliveHttpsPost()
+  const postFn = httpPost ?? scoped!.httpPost
   const url = `https://${auth.domain}/billing/meter/daily-checkin`
-  const res = await postWithRetry(httpPost, url, buildCodeBuddyHeaders(auth), '{}', 2)
-  if (res.status === 401 || res.status === 403) {
-    return { ok: false, message: `${auth.nickname} 登录态已失效，请重新登录` }
-  }
   try {
-    const json = JSON.parse(res.body) as { code?: number; msg?: string; message?: string; data?: unknown }
-    if (res.status >= 200 && res.status < 300 && (json.code === 0 || json.code === undefined)) {
-      return { ok: true, message: `${auth.nickname} 签到成功` }
+    const res = await postWithRetry(postFn, url, buildCodeBuddyHeaders(auth), '{}', 3)
+    if (res.status === 401 || res.status === 403) {
+      return { ok: false, message: '登录态失效' }
     }
-    const serverMsg = json.msg || json.message || `HTTP ${res.status}`
-    return { ok: false, message: `${auth.nickname}: ${serverMsg}` }
-  } catch {
-    return { ok: res.status >= 200 && res.status < 300, message: `${auth.nickname}: HTTP ${res.status}` }
+    try {
+      const json = JSON.parse(res.body) as { code?: number; msg?: string; message?: string; data?: unknown }
+      if (res.status >= 200 && res.status < 300 && (json.code === 0 || json.code === undefined)) {
+        return { ok: true, message: '签到✓' }
+      }
+      const serverMsg = json.msg || json.message || `HTTP ${res.status}`
+      if (/已签到|already/i.test(serverMsg)) {
+        return { ok: true, alreadyCheckedIn: true, message: '已签到' }
+      }
+      return { ok: false, message: serverMsg }
+    } catch {
+      return {
+        ok: res.status >= 200 && res.status < 300,
+        message: res.status >= 200 && res.status < 300 ? '签到✓' : `HTTP ${res.status}`
+      }
+    }
+  } finally {
+    scoped?.destroy()
+  }
+}
+
+function resolveCodeBuddyCli(): { command: string; argsPrefix: string[]; shell: boolean } {
+  if (process.platform === 'win32') {
+    const candidates: string[] = [path.join(os.homedir(), '.workbuddy-ai', 'binaries', 'node', 'global')]
+    const pathEnv = process.env.PATH || ''
+    for (const dir of pathEnv.split(path.delimiter)) {
+      if (dir && dir.trim()) {
+        candidates.push(dir.trim())
+      }
+    }
+
+    for (const dir of candidates) {
+      const nodeExe = path.join(dir, 'node.exe')
+      const cbEntry = path.join(dir, 'node_modules', '@tencent-ai', 'codebuddy-code', 'bin', 'codebuddy')
+      if (fs.existsSync(nodeExe) && fs.existsSync(cbEntry)) {
+        return { command: nodeExe, argsPrefix: [cbEntry], shell: false }
+      }
+      const cbStandalone = path.join(dir, 'codebuddy.cmd')
+      if (fs.existsSync(cbStandalone)) {
+        return { command: cbStandalone, argsPrefix: [], shell: true }
+      }
+    }
+    return { command: 'codebuddy', argsPrefix: [], shell: true }
+  }
+
+  return { command: 'codebuddy', argsPrefix: [], shell: false }
+}
+
+export const sendActivePing: ActivePingFn = async ({
+  auth,
+  rawText,
+  model,
+  prompt,
+  timeoutMs = 60_000
+}) => {
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'orca-cb-ping-'))
+  try {
+    const childEnv: NodeJS.ProcessEnv = { ...process.env }
+    for (const key of [
+      'CODEBUDDY_API_KEY',
+      'HTTP_PROXY',
+      'HTTPS_PROXY',
+      'ALL_PROXY',
+      'http_proxy',
+      'https_proxy',
+      'all_proxy'
+    ]) {
+      delete childEnv[key]
+    }
+    childEnv.HOME = tmpHome
+    childEnv.USERPROFILE = tmpHome
+    childEnv.LOCALAPPDATA = path.join(tmpHome, 'AppData', 'Local')
+    childEnv.APPDATA = path.join(tmpHome, 'AppData', 'Roaming')
+    childEnv.XDG_DATA_HOME = path.join(tmpHome, '.local', 'share')
+    childEnv.CODEBUDDY_CONFIG_DIR = path.join(tmpHome, '.codebuddy-cli')
+    childEnv.CODEBUDDY_API_KEY_DISABLED = '1'
+    childEnv.CODEBUDDY_INTERNET_ENVIRONMENT = auth.region === 'cn' ? 'internal' : 'external'
+    childEnv.CODEBUDDY_MODEL = model
+    childEnv.CODEBUDDY_BIG_SLOW_MODEL = model
+    childEnv.CODEBUDDY_SMALL_FAST_MODEL = model
+    childEnv.CODEBUDDY_CODE_SUBAGENT_MODEL = model
+    childEnv.CODEBUDDY_CODE_DISABLE_TERMINAL_TITLE = '1'
+
+    const isolatedAuthPath = resolveAuthFilePath(undefined, process.platform, childEnv)
+    writeFileAtomic(isolatedAuthPath, rawText)
+
+    const cli = resolveCodeBuddyCli()
+    const args = [...cli.argsPrefix, '-p', prompt, '--model', model, '--output-format', 'text', '--tools', '']
+
+    return await new Promise<{ ok: boolean; message: string }>((resolve) => {
+      let stdout = ''
+      let stderr = ''
+      let settled = false
+
+      const finish = (res: { ok: boolean; message: string }) => {
+        if (settled) return
+        settled = true
+        resolve(res)
+      }
+
+      const child = spawn(cli.command, args, {
+        cwd: tmpHome,
+        env: childEnv,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+        shell: cli.shell
+      })
+
+      const timer = setTimeout(() => {
+        try {
+          child.kill()
+        } catch {
+          // Ignore kill failure
+        }
+        finish({ ok: false, message: `发送超时 (${Math.round(timeoutMs / 1000)}s)` })
+      }, timeoutMs)
+
+      child.stdout?.on('data', (chunk: Buffer) => {
+        if (stdout.length < 4096) stdout += chunk.toString('utf8')
+      })
+      child.stderr?.on('data', (chunk: Buffer) => {
+        if (stderr.length < 4096) stderr += chunk.toString('utf8')
+      })
+
+      child.once('error', (err) => {
+        clearTimeout(timer)
+        finish({ ok: false, message: `CLI 启动失败: ${err.message}` })
+      })
+
+      child.once('exit', (code) => {
+        clearTimeout(timer)
+        const combined = `${stdout}\n${stderr}`.trim()
+        const lower = combined.toLowerCase()
+        if (lower.includes('authentication required') || lower.includes('not logged in')) {
+          finish({ ok: false, message: '未登录或Token失效' })
+          return
+        }
+        if (code === 0 && stdout.trim().length > 0) {
+          finish({ ok: true, message: `${prompt}✓` })
+          return
+        }
+        const detail = (stderr || stdout || `exit ${code ?? 'unknown'}`).replace(/\s+/g, ' ').trim().slice(0, 80)
+        finish({ ok: false, message: detail })
+      })
+    })
+  } finally {
+    try {
+      fs.rmSync(tmpHome, { recursive: true, force: true })
+    } catch {
+      // Ignore temp cleanup error
+    }
   }
 }

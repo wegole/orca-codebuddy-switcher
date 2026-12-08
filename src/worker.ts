@@ -6,6 +6,8 @@ import * as path from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import {
   clearCurrentAccount,
+  DEFAULT_PING_MODEL,
+  DEFAULT_PING_PROMPT,
   importCurrentAccount,
   importFromCcSwitch,
   parseLiveAuthPayload,
@@ -23,7 +25,9 @@ import {
   runDailyCheckin,
   scanAccountsByRegion,
   seedVaultIfNeeded,
+  sendActivePing,
   switchAccount,
+  type ActivePingFn,
   type HttpPostFn,
   type ParsedLiveAuth
 } from './codebuddy-store'
@@ -55,10 +59,15 @@ let customPopupLauncherForTests: ((opts: { port: number; token: string; scriptPa
 let loginPendingRegion: 'cn' | 'ai' | null = null
 let loginWatchTimer: ReturnType<typeof setInterval> | null = null
 let customLoginTerminalLauncherForTests: ((opts: { region: 'cn' | 'ai'; envValue: 'internal' | 'external' }) => void) | null = null
+let customActivePingForTests: ActivePingFn | null = null
 
 export function setHttpPostForTests(fn: HttpPostFn | null, aiSpacingMs = 0): void {
   customHttpPostForTests = fn ?? undefined
   activeAiSpacingMs = fn ? aiSpacingMs : 150
+}
+
+export function setActivePingForTests(fn: ActivePingFn | null): void {
+  customActivePingForTests = fn
 }
 
 export function setPopupLauncherForTests(
@@ -108,6 +117,7 @@ export function resetWorkerMemoryForTests(): void {
   scanning = false
   customPopupLauncherForTests = null
   customLoginTerminalLauncherForTests = null
+  customActivePingForTests = null
   if (pollTimer) {
     clearInterval(pollTimer)
     pollTimer = null
@@ -163,6 +173,7 @@ async function readPluginSettings(orca: OrcaWorkerApi): Promise<ReadSettings> {
 
 function collectParsedEntries(settings: ReadSettings): {
   entries: Map<string, ParsedLiveAuth>
+  rawByAccountId: Map<string, string>
   activeId: string | null
   activeRegion: CodeBuddyRegion | null
   liveReadError: string | null
@@ -172,6 +183,7 @@ function collectParsedEntries(settings: ReadSettings): {
   authenticatedAtMap: Map<string, number | null>
 } {
   const entries = new Map<string, ParsedLiveAuth>()
+  const rawByAccountId = new Map<string, string>()
   const vaultAccountIds = new Set<string>()
   const authenticatedAtMap = new Map<string, number | null>()
 
@@ -187,18 +199,21 @@ function collectParsedEntries(settings: ReadSettings): {
     })
     if (parsedRes.ok) {
       entries.set(parsedRes.parsed.id, parsedRes.parsed)
+      rawByAccountId.set(parsedRes.parsed.id, item.raw)
     }
   }
 
   const live = readLiveAuth(settings.authFilePath)
-  if (live.parsed) {
+  if (live.parsed && live.rawText) {
     entries.set(live.parsed.id, live.parsed)
+    rawByAccountId.set(live.parsed.id, live.rawText)
   }
 
   const lockActive = fs.existsSync(resolveLockFilePath(settings.authFilePath))
 
   return {
     entries,
+    rawByAccountId,
     activeId: live.parsed?.id ?? null,
     activeRegion: live.parsed?.region ?? null,
     liveReadError: live.error,
@@ -226,6 +241,7 @@ function sortAccountViews(accounts: AccountView[]): AccountView[] {
 async function buildStateSnapshot(orca: OrcaWorkerApi): Promise<{
   settings: ReadSettings
   parsedEntries: Map<string, ParsedLiveAuth>
+  rawByAccountId: Map<string, string>
   state: PluginStateSnapshot
 }> {
   const settings = await readPluginSettings(orca)
@@ -267,7 +283,12 @@ async function buildStateSnapshot(orca: OrcaWorkerApi): Promise<{
     accounts: sortAccountViews(accounts)
   }
 
-  return { settings, parsedEntries: collected.entries, state: toJsonSafe(state) }
+  return {
+    settings,
+    parsedEntries: collected.entries,
+    rawByAccountId: collected.rawByAccountId,
+    state: toJsonSafe(state)
+  }
 }
 
 async function syncStatusBar(orca: OrcaWorkerApi, state: PluginStateSnapshot): Promise<void> {
@@ -663,37 +684,59 @@ async function performDailyCheckin(
   accountId?: string,
   notify = false
 ): Promise<ActionResult> {
-  const { parsedEntries, state: current } = await buildStateSnapshot(orca)
+  const { parsedEntries, rawByAccountId, state: current } = await buildStateSnapshot(orca)
   const targets = accountId
     ? ([parsedEntries.get(accountId)].filter(Boolean) as ParsedLiveAuth[])
-    : [...parsedEntries.values()].filter((a) => a.region === 'cn')
+    : [...parsedEntries.values()]
 
   if (targets.length === 0) {
-    const msg = '未找到可签到的国内 (.cn) 账号'
+    const msg = '未找到可执行每日签到的 CodeBuddy 账号'
     return { ok: false, message: msg, state: current }
   }
 
-  const messages: string[] = []
-  let anyOk = false
-  for (const acc of targets) {
-    const res = await runDailyCheckin(acc, customHttpPostForTests)
-    if (res.ok) anyOk = true
-    messages.push(res.message)
-  }
+  const pingFn = customActivePingForTests ?? sendActivePing
 
-  // Refresh credits for checked-in accounts if any succeeded
-  if (anyOk) {
-    for (const acc of targets) {
-      creditsCache[acc.id] = await queryAccountCredits(acc, customHttpPostForTests)
-    }
-    lastScanAt = Date.now()
-    await persistCredits(orca)
-  }
+  const results = await Promise.all(
+    targets.map(async (acc) => {
+      const rawText = rawByAccountId.get(acc.id)
+      const pingPromise = rawText
+        ? pingFn({
+            auth: acc,
+            rawText,
+            model: DEFAULT_PING_MODEL,
+            prompt: DEFAULT_PING_PROMPT
+          })
+        : Promise.resolve({ ok: false, message: '缺少原始凭据' })
+
+      if (acc.region === 'cn') {
+        const [checkinRes, pingRes] = await Promise.all([
+          runDailyCheckin(acc, customHttpPostForTests),
+          pingPromise
+        ])
+        const allOk = checkinRes.ok && pingRes.ok
+        const detail = `${checkinRes.message}·${pingRes.ok ? pingRes.message : `hi失败:${pingRes.message}`}`
+        return { acc, ok: allOk, anyOk: checkinRes.ok || pingRes.ok, summary: `${acc.nickname}(${detail})` }
+      }
+
+      const pingRes = await pingPromise
+      const detail = pingRes.ok ? pingRes.message : `hi失败:${pingRes.message}`
+      return { acc, ok: pingRes.ok, anyOk: pingRes.ok, summary: `${acc.nickname}(${detail})` }
+    })
+  )
+
+  const okCount = results.filter((r) => r.ok).length
+  const anyOk = results.some((r) => r.anyOk)
+
+  // Refresh credits for targeted accounts after check-in / active ping
+  const scanned = await scanAccountsByRegion(targets, customHttpPostForTests, activeAiSpacingMs)
+  creditsCache = { ...creditsCache, ...scanned }
+  lastScanAt = Date.now()
+  await persistCredits(orca)
 
   const state = await broadcastState(orca)
-  const msg = messages.join('；')
+  const msg = `每日签到 (${okCount}/${targets.length}): ${results.map((r) => r.summary).join(' | ')}`
   if (notify) {
-    await orca.host.call('notifications.show', { title: 'CodeBuddy 国内签到', body: msg }).catch(() => {})
+    await orca.host.call('notifications.show', { title: 'CodeBuddy 每日签到', body: msg }).catch(() => {})
   }
   return { ok: anyOk, message: msg, state }
 }

@@ -75,6 +75,7 @@ test('renders CN/AI accounts, adds account, filters tabs, switches, scans, and r
   let switchedTo: string | null = null
   let removedIds: string[] = []
   let clearedCurrent = false
+  let checkedIn = false
   let addedRegion: 'cn' | 'ai' | null = null
   let scannedAll = false
 
@@ -136,6 +137,14 @@ test('renders CN/AI accounts, adds account, filters tabs, switches, scans, and r
           message: '积分扫描完成：2/2 个账号成功',
           state: buildState()
         }
+      },
+      'cb.dailyCheckin': () => {
+        checkedIn = true
+        return {
+          ok: true,
+          message: '每日签到 (2/2): Alice CN(签到✓·hi✓) | Bob Global(hi✓)',
+          state: buildState()
+        }
       }
     }
   })
@@ -159,6 +168,11 @@ test('renders CN/AI accounts, adds account, filters tabs, switches, scans, and r
   await view.press({ text: '扫描积分' })
   assert.equal(scannedAll, true)
   assert.ok(view.find({ text: /积分扫描完成：2\/2 个账号成功/ }))
+
+  // Daily check-in (all CN & AI accounts)
+  await view.press({ text: '每日签到' })
+  assert.equal(checkedIn, true)
+  assert.ok(view.find({ text: /每日签到 \(2\/2\)/ }))
 
   // Switch back to CN so we can test 2-click removing the inactive AI account
   await view.press({ text: '切换至此账号' })

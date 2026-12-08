@@ -22,7 +22,7 @@ Add-Type -AssemblyName System.Net.Http
 
 $BaseUrl = "http://127.0.0.1:$Port"
 $Http = New-Object System.Net.Http.HttpClient
-$Http.Timeout = [TimeSpan]::FromSeconds(60)
+$Http.Timeout = [TimeSpan]::FromSeconds(120)
 $Http.DefaultRequestHeaders.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", $Token)
 
 function Invoke-ApiSync([string]$Method, [string]$Path, [string]$JsonBody = "") {
@@ -154,7 +154,7 @@ try {
               </Style>
             </Button.Resources>
           </Button>
-          <Button x:Name="CheckinBtn" Content="国内签到" Cursor="Hand" Margin="0,0,6,0"
+          <Button x:Name="CheckinBtn" Content="每日签到" Cursor="Hand" Margin="0,0,6,0"
                   Padding="9,4" FontSize="11" Foreground="#D4D4D8" Background="#27272A" BorderBrush="#3F3F46" BorderThickness="1">
             <Button.Resources>
               <Style TargetType="Border">
@@ -576,7 +576,7 @@ $RefreshBtn.Add_Click({
 })
 
 $CheckinBtn.Add_Click({
-  Set-Banner "info" "正在执行国内账号签到…"
+  Set-Banner "info" "正在执行全账号每日签到并发送 hi (GLM-5.3-Flash)…"
   Start-AsyncApi "POST" "/checkin" "{}" "签到中…" {
     param($res)
     if ($null -ne $res.state) { Render-State $res.state }
