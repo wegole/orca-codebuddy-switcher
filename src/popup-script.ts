@@ -564,7 +564,6 @@ function Render-AgyAccounts($state) {
     $isInVault = [bool]$acc.isInVault
     $needsReauth = [bool]$acc.requiresReauth
     $label = [string]$acc.label
-    $email = [string]$acc.email
 
     $card = New-Object System.Windows.Controls.Border
     $card.CornerRadius = New-Object System.Windows.CornerRadius(8)
@@ -628,21 +627,6 @@ function Render-AgyAccounts($state) {
     }
 
     [void]$left.Children.Add($topRow)
-
-    $subTitle = if (
-      -not [string]::IsNullOrWhiteSpace([string]$acc.name) -and
-      [string]$acc.name -ne $label -and
-      [string]$acc.name -ne $email
-    ) { [string]$acc.name } else { "" }
-    if (-not [string]::IsNullOrWhiteSpace($subTitle)) {
-      $subTb = New-Object System.Windows.Controls.TextBlock
-      $subTb.Text = $subTitle
-      $subTb.FontSize = 11.5
-      $subTb.Foreground = BrushFromHex "#A1A1AA"
-      $subTb.Margin = New-Object System.Windows.Thickness(16, 3, 6, 0)
-      $subTb.TextTrimming = [System.Windows.TextTrimming]::CharacterEllipsis
-      [void]$left.Children.Add($subTb)
-    }
 
     $agyPending = ($isActive -and $null -ne $state -and [bool]$state.agyPendingResetCapture)
     $resetTb = New-Object System.Windows.Controls.TextBlock

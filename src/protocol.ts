@@ -102,7 +102,6 @@ export type AgyAccountView = {
   id: string
   email: string
   label: string
-  name?: string | null
   isActive: boolean
   isInVault: boolean
   requiresReauth: boolean

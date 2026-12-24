@@ -4,7 +4,7 @@
   "id": "codebuddy-switcher",
   "publisher": "wegole",
   "name": "CodeBuddy 账号与积分",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "在 Orca 中无缝切换个人持有的单个 CodeBuddy 海外版 (.ai) 与国内版 (.cn) 账号并查看剩余积分，支持 Antigravity 账号切换与剩余额度展示、每日签到及 Antigravity Hook 健康体检与带备份一键修复（无需依赖 CC Switch）。",
   "license": "MIT",
   "author": {

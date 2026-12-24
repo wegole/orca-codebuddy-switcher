@@ -495,7 +495,6 @@ function buildAgyStateFields(settings: ReadSettings): Pick<
           id: acc.sub,
           email: acc.email,
           label: getAgyDisplayLabel(acc),
-          ...(acc.name ? { name: acc.name } : {}),
           isActive,
           isInVault: true,
           requiresReauth: acc.requires_reauth === true,

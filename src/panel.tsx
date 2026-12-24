@@ -375,8 +375,6 @@ function renderAgySection(
         ) : (
           <Stack gap="sm">
             {agyAccounts.map((acc) => {
-              const subtitle =
-                acc.name && acc.name !== acc.label && acc.name !== acc.email ? acc.name : ''
               const removeKey = `agy-remove:${acc.id}`
               const pendingCapture = acc.isActive && state.agyPendingResetCapture === true
               return (
@@ -394,11 +392,6 @@ function renderAgySection(
                       {pendingCapture ? <Badge tone="warning">待同步额度</Badge> : null}
                       {acc.requiresReauth ? <Badge tone="warning">需重新登录</Badge> : null}
                     </Row>
-                    {subtitle ? (
-                      <Text size="xs" muted>
-                        {subtitle}
-                      </Text>
-                    ) : null}
                     {renderAgyQuotaRow(acc, pendingCapture)}
                     <Row gap="xs" wrap>
                       <Button
