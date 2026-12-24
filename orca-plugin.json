@@ -1,0 +1,196 @@
+{
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "codebuddy-switcher",
+  "publisher": "wegole",
+  "name": "CodeBuddy 账号与积分",
+  "version": "1.4.0",
+  "description": "在 Orca 中无缝切换个人持有的单个 CodeBuddy 海外版 (.ai) 与国内版 (.cn) 账号并查看剩余积分，支持 Antigravity 账号切换与剩余额度展示、每日签到及 Antigravity Hook 健康体检与带备份一键修复（无需依赖 CC Switch）。",
+  "license": "MIT",
+  "author": {
+    "name": "wegole",
+    "url": "https://github.com/wegole"
+  },
+  "repository": "https://github.com/wegole/orca-codebuddy-switcher",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "capabilities": [
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "notifications:show"
+    },
+    {
+      "kind": "workspace:read"
+    }
+  ],
+  "contributes": {
+    "statusBarItems": [
+      {
+        "id": "cb-usage",
+        "icon": "bot",
+        "text": "CB 加载中...",
+        "tone": "neutral",
+        "tooltip": "CodeBuddy 账号与积分（点击弹出账号切换面板）",
+        "command": "codebuddy.openPopup"
+      },
+      {
+        "id": "agy-usage",
+        "icon": "zap",
+        "text": "AGY 加载中...",
+        "tone": "neutral",
+        "tooltip": "Antigravity 剩余额度与刷新时间（点击弹出账号切换面板）",
+        "command": "codebuddy.openAgyPopup"
+      }
+    ],
+    "panels": [
+      {
+        "id": "codebuddy-panel",
+        "title": "CodeBuddy 账号与积分",
+        "icon": "bot",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "commands": [
+      {
+        "id": "codebuddy.openPopup",
+        "title": "CodeBuddy: 打开账号切换面板"
+      },
+      {
+        "id": "codebuddy.openAgyPopup",
+        "title": "CodeBuddy: 打开 Antigravity 账号切换面板"
+      },
+      {
+        "id": "codebuddy.scanCredits",
+        "title": "CodeBuddy: 刷新账号积分"
+      },
+      {
+        "id": "codebuddy.addAccountCn",
+        "title": "CodeBuddy: 登录国内 (.cn) 账号"
+      },
+      {
+        "id": "codebuddy.addAccountAi",
+        "title": "CodeBuddy: 登录海外 (.ai) 账号"
+      },
+      {
+        "id": "codebuddy.importCurrent",
+        "title": "CodeBuddy: 导入当前登录账号"
+      },
+      {
+        "id": "codebuddy.dailyCheckin",
+        "title": "CodeBuddy: 每日签到（国内签到+hi 活跃，海外仅签到）"
+      },
+      {
+        "id": "codebuddy.checkHooks",
+        "title": "CodeBuddy / Agent: 体检 Antigravity Hook（ask_question 兼容性）"
+      },
+      {
+        "id": "codebuddy.fixHooks",
+        "title": "CodeBuddy / Agent: 一键修复检出的 Hook 问题（自动备份）"
+      },
+      {
+        "id": "codebuddy.syncAgyAccounts",
+        "title": "Antigravity: 同步 CC Switch 账号库"
+      }
+    ],
+    "events": [
+      {
+        "on": "workspace.created"
+      }
+    ],
+    "hooks": [
+      {
+        "event": "agent.launch.before",
+        "onError": "pass"
+      }
+    ],
+    "settings": [
+      {
+        "key": "ccSwitchVaultPath",
+        "title": "CC Switch 配置路径（可选导入源）",
+        "description": "留空则用 ~/.cc-switch/codebuddy_accounts.json；仅用于读取已有账号登录态与手动「从 CC Switch 导入」",
+        "type": "string",
+        "default": "",
+        "placeholder": "~/.cc-switch/codebuddy_accounts.json"
+      },
+      {
+        "key": "vaultPath",
+        "title": "CodeBuddy 账号配置路径",
+        "description": "留空则默认保存在 ~/.codebuddy-switcher/accounts.json（保存个人海外版与国内版账号登录态）",
+        "type": "string",
+        "default": "",
+        "placeholder": "~/.codebuddy-switcher/accounts.json"
+      },
+      {
+        "key": "authFilePath",
+        "title": "CodeBuddy 实时登录文件路径",
+        "description": "留空则自动识别 Windows / macOS / Linux 下 CodeBuddy 默认登录路径",
+        "type": "string",
+        "default": "",
+        "placeholder": "留空自动识别 Windows / macOS / Linux 路径"
+      },
+      {
+        "key": "autoScanMinutes",
+        "title": "自动刷新积分间隔（分钟，0 关闭）",
+        "description": "后台定时刷新当前 CodeBuddy 账号积分并更新底部状态栏",
+        "type": "integer",
+        "default": 15,
+        "minimum": 0,
+        "maximum": 1440
+      },
+      {
+        "key": "syncLaunchEnv",
+        "title": "启动 CodeBuddy 时自动对齐国内/海外环境变量",
+        "description": "根据当前激活账号域名自动注入 CODEBUDDY_INTERNET_ENVIRONMENT (internal/external)",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "hookDoctorEnabled",
+        "title": "启用 Antigravity Hook 健康体检",
+        "description": "扫描全局 ~/.gemini/config/hooks.json 与本地 Orca 工作区的 .agents/hooks.json，检测 ask_question 死锁、JSON 语法错与 Windows UTF-8 编码问题；默认只读扫描，点击“一键修复”才带备份写盘",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "geminiConfigDir",
+        "title": "Antigravity 全局配置目录",
+        "description": "留空则自动使用 ~/.gemini/config",
+        "type": "string",
+        "default": "",
+        "placeholder": "~/.gemini/config"
+      },
+      {
+        "key": "agySwitcherEnabled",
+        "title": "启用 Antigravity 账号切换",
+        "description": "在面板和底部浮窗中提供 Antigravity 多账号切换，并展示周/5h 剩余额度百分比与刷新时间",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "agyVaultPath",
+        "title": "Antigravity 独立账号库路径",
+        "description": "留空则默认保存在 ~/.codebuddy-switcher/agy-accounts.json",
+        "type": "string",
+        "default": "",
+        "placeholder": "~/.codebuddy-switcher/agy-accounts.json"
+      },
+      {
+        "key": "ccSwitchAgyVaultPath",
+        "title": "CC Switch Antigravity 账号库路径（可选导入源）",
+        "description": "留空则用 ~/.cc-switch/agy_accounts.json；同时会只读读取同目录 cc-switch.db 中的自定义备注名",
+        "type": "string",
+        "default": "",
+        "placeholder": "~/.cc-switch/agy_accounts.json"
+      }
+    ]
+  }
+}
