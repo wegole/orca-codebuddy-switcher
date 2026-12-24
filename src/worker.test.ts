@@ -964,11 +964,12 @@ test('agy.* handlers and popup HTTP routes manage Antigravity accounts without t
     const impRes = await worker.request('agy.importFromCcSwitch')
     assert.equal(impRes.ok, true)
     assert.equal(impRes.state.agyAccounts?.length, 2)
-    assert.equal(impRes.state.agyActiveEmail, 'alice@example.com')
+    assert.equal(impRes.state.agyAccounts?.find((a) => a.isActive)?.email, 'alice@example.com')
+    assert.ok(impRes.state.agyAccounts?.every((a) => !a.label.includes('@')))
 
     const swRes = await worker.request('agy.switchAccount', { accountId: 'sub-bob' })
     assert.equal(swRes.ok, true)
-    assert.equal(swRes.state.agyActiveEmail, 'bob@example.com')
+    assert.equal(swRes.state.agyAccounts?.find((a) => a.isActive)?.email, 'bob@example.com')
     assert.equal(fx.agySecrets.legacy, JSON.stringify(bobCred))
 
     // Popup HTTP routes /agy/refresh and /agy/switch
@@ -983,7 +984,7 @@ test('agy.* handlers and popup HTTP routes manage Antigravity accounts without t
     assert.equal(refreshResp.status, 200)
     const refreshJson = (await refreshResp.json()) as { ok: boolean; state: PluginStateSnapshot }
     assert.equal(refreshJson.ok, true)
-    assert.equal(refreshJson.state.agyActiveEmail, 'bob@example.com')
+    assert.equal(refreshJson.state.agyAccounts?.find((a) => a.isActive)?.email, 'bob@example.com')
 
     const swBackResp = await fetch(`http://127.0.0.1:${info.port}/agy/switch`, {
       method: 'POST',
@@ -993,7 +994,7 @@ test('agy.* handlers and popup HTTP routes manage Antigravity accounts without t
     assert.equal(swBackResp.status, 200)
     const swBackJson = (await swBackResp.json()) as { ok: boolean; state: PluginStateSnapshot }
     assert.equal(swBackJson.ok, true)
-    assert.equal(swBackJson.state.agyActiveEmail, 'alice@example.com')
+    assert.equal(swBackJson.state.agyAccounts?.find((a) => a.isActive)?.email, 'alice@example.com')
 
     // Import new live account + remove it
     const carolCred = {

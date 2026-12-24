@@ -456,7 +456,6 @@ function buildAgyStateFields(settings: ReadSettings): Pick<
   PluginStateSnapshot,
   | 'agySwitcherEnabled'
   | 'agyActiveAccountId'
-  | 'agyActiveEmail'
   | 'agyVaultPath'
   | 'agyCcSwitchAvailable'
   | 'agyCcSwitchVaultPath'
@@ -468,7 +467,6 @@ function buildAgyStateFields(settings: ReadSettings): Pick<
     return {
       agySwitcherEnabled: false,
       agyActiveAccountId: null,
-      agyActiveEmail: null,
       agyVaultPath: settings.agyVaultPath,
       agyCcSwitchAvailable: fs.existsSync(settings.ccSwitchAgyVaultPath),
       agyCcSwitchVaultPath: settings.ccSwitchAgyVaultPath,
@@ -521,7 +519,7 @@ function buildAgyStateFields(settings: ReadSettings): Pick<
         {
           id: liveId,
           email: activeEmail,
-          label: activeEmail,
+          label: activeEmail.split('@')[0]?.trim() || 'Antigravity 账号',
           isActive: true,
           isInVault: false,
           requiresReauth: false,
@@ -550,7 +548,6 @@ function buildAgyStateFields(settings: ReadSettings): Pick<
   return {
     agySwitcherEnabled: true,
     agyActiveAccountId: activeAccountId,
-    agyActiveEmail: activeEmail,
     agyVaultPath: settings.agyVaultPath,
     agyCcSwitchAvailable: fs.existsSync(settings.ccSwitchAgyVaultPath),
     agyCcSwitchVaultPath: settings.ccSwitchAgyVaultPath,
@@ -721,7 +718,7 @@ async function syncStatusBar(orca: OrcaWorkerApi, state: PluginStateSnapshot): P
     return
   }
   const agyPlain = agyQuota.replace('\t', ' ')
-  const agyTooltip = `AGY ${agyActive.label}（${agyActive.email}）：${agyPlain}${agyActive.quotaDepleted ? ' 烧干' : ''} · 点击弹出账号切换面板`
+  const agyTooltip = `AGY ${agyActive.label}：${agyPlain}${agyActive.quotaDepleted ? ' 烧干' : ''} · 点击弹出账号切换面板`
   await updateStatusBarItem(orca, 'agy-usage', {
     visible: true,
     text: clampText(`AGY ${agyPlain}`, STATUS_TEXT_LIMIT),
@@ -931,11 +928,11 @@ async function performAgyRefresh(orca: OrcaWorkerApi, notify = false): Promise<A
     const brief = formatAgyResetsBrief(capRes.record)
     msg = brief
       ? `已同步 Antigravity 额度（${active.label}）：${brief}`
-      : `当前 Antigravity 账号：${active.label}（${active.email}）`
+      : `当前 Antigravity 账号：${active.label}`
   } else if (capRes.pending) {
     msg = `当前 Antigravity 账号：${active.label} · Orca 尚未刷新该账号配额，请在 Orca 刷新后点「刷新当前」或稍候自动同步`
   } else {
-    msg = `当前 Antigravity 账号：${active.label}（${active.email}）`
+    msg = `当前 Antigravity 账号：${active.label}`
   }
   if (notify) {
     await orca.host.call('notifications.show', { title: 'Antigravity 账号状态', body: msg }).catch(() => {})
@@ -971,8 +968,8 @@ async function performAgySwitch(
       schedulePostSwitchQuotaCapture(orca, targetEmailNorm)
     }
     const baseMsg = res.alreadyActive
-      ? `当前已是 Antigravity 账号：${label}（${res.account.email}）`
-      : `已切换 Antigravity 账号：${label}（${res.account.email}）（新会话生效；待 Orca 刷新配额后自动同步剩余额度）`
+      ? `当前已是 Antigravity 账号：${label}`
+      : `已切换 Antigravity 账号：${label}（新会话生效；待 Orca 刷新配额后自动同步剩余额度）`
     const msg = res.scopeWarning ? `${baseMsg}；提示：${res.scopeWarning}` : baseMsg
     const state = await broadcastState(orca, { skipAgyLiveRefresh: true })
     if (notify) {
@@ -998,7 +995,7 @@ async function performAgyImportCurrent(orca: OrcaWorkerApi, notify = false): Pro
       adapter: getAgyAdapter()
     })
     await refreshAgyLiveCache(settings, true)
-    const msg = `已导入当前 Antigravity 账号：${getAgyDisplayLabel(saved)}（${saved.email}）`
+    const msg = `已导入当前 Antigravity 账号：${getAgyDisplayLabel(saved)}`
     const state = await broadcastState(orca, { skipAgyLiveRefresh: true })
     if (notify) {
       await orca.host.call('notifications.show', { title: 'Antigravity 导入账号', body: msg }).catch(() => {})
@@ -1043,7 +1040,7 @@ async function performAgyRemoveAccount(
   const settings = await readPluginSettings(orca)
   try {
     const removed = removeAgyAccount(accountId, { vaultPath: settings.agyVaultPath })
-    const msg = `已从独立账号库移除 Antigravity 账号：${removed.label}（${removed.email}）（未注销当前系统登录）`
+    const msg = `已从独立账号库移除 Antigravity 账号：${removed.label}（未注销当前系统登录）`
     const state = await broadcastState(orca, { skipAgyLiveRefresh: true })
     if (notify) {
       await orca.host.call('notifications.show', { title: 'Antigravity 移除账号', body: msg }).catch(() => {})

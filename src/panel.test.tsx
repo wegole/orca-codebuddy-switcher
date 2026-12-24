@@ -307,7 +307,6 @@ test('renders Antigravity account switcher with compact quota values and handles
     activeRegion: null,
     agySwitcherEnabled: true,
     agyActiveAccountId: activeAgyId,
-    agyActiveEmail: activeAgyId === 'sub-alice' ? 'alice@example.com' : 'bob@example.com',
     agyVaultPath: 'C:/Users/demo/.codebuddy-switcher/agy-accounts.json',
     agyCcSwitchAvailable: true,
     agyCcSwitchVaultPath: 'C:/Users/demo/.cc-switch/agy_accounts.json',
@@ -359,7 +358,7 @@ test('renders Antigravity account switcher with compact quota values and handles
         activeAgyId = accountId
         return {
           ok: true,
-          message: '已切换 Antigravity 账号：Bob Backup（bob@example.com）（新会话生效）',
+          message: '已切换 Antigravity 账号：Bob Backup（新会话生效）',
           state: buildAgyState()
         }
       },
@@ -386,8 +385,8 @@ test('renders Antigravity account switcher with compact quota values and handles
   assert.ok(view.find({ text: /Antigravity 账号切换/ }))
   assert.ok(view.find({ text: 'Alice Pro' }))
   assert.ok(view.find({ text: 'Bob Backup' }))
-  assert.ok(view.find({ text: 'alice@example.com' }))
-  assert.ok(view.find({ text: 'bob@example.com' }))
+  assert.equal(view.findAll({ text: 'alice@example.com' }).length, 0)
+  assert.equal(view.findAll({ text: 'bob@example.com' }).length, 0)
   assert.ok(view.find({ text: '周/5|4%/40%\t 12.23 10:00/12.23 14:37' }))
   assert.ok(view.find({ text: /尚未记录额度/ }))
   assert.equal(view.findAll({ text: '烧干' }).length, 0)

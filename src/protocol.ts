@@ -135,7 +135,6 @@ export type PluginStateSnapshot = {
   hookDoctor?: HookDoctorReport | null
   agySwitcherEnabled?: boolean
   agyActiveAccountId?: string | null
-  agyActiveEmail?: string | null
   agyVaultPath?: string
   agyCcSwitchAvailable?: boolean
   agyCcSwitchVaultPath?: string

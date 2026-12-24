@@ -8,7 +8,7 @@
 
 ## 安装
 
-通过 Orca CLI 一键安装最新正式版（当前为 `v1.4.0`，会显示权限清单供确认）：
+通过 Orca CLI 一键安装最新正式版（当前为 `v1.4.1`，会显示权限清单供确认）：
 
 ```bash
 orca plugin install wegole/orca-codebuddy-switcher
@@ -17,7 +17,7 @@ orca plugin install wegole/orca-codebuddy-switcher
 安装指定版本：
 
 ```bash
-orca plugin install wegole/orca-codebuddy-switcher@v1.4.0
+orca plugin install wegole/orca-codebuddy-switcher@v1.4.1
 ```
 
 从本地目录安装：

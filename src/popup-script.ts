@@ -530,8 +530,15 @@ function Render-AgyAccounts($state) {
   $CbFooter.Visibility = [System.Windows.Visibility]::Collapsed
   $AgyFooter.Visibility = [System.Windows.Visibility]::Visible
 
-  if ($null -ne $state -and -not [string]::IsNullOrWhiteSpace([string]$state.agyActiveEmail)) {
-    $AgyFooterStatus.Text = "当前: $([string]$state.agyActiveEmail)"
+  $activeAgyLabel = ""
+  foreach ($item in $agyAccounts) {
+    if ([bool]$item.isActive -and -not [string]::IsNullOrWhiteSpace([string]$item.label)) {
+      $activeAgyLabel = [string]$item.label
+      break
+    }
+  }
+  if ($activeAgyLabel) {
+    $AgyFooterStatus.Text = "当前: $activeAgyLabel"
   } else {
     $AgyFooterStatus.Text = "未检测到当前登录"
   }
@@ -622,13 +629,20 @@ function Render-AgyAccounts($state) {
 
     [void]$left.Children.Add($topRow)
 
-    $subTb = New-Object System.Windows.Controls.TextBlock
-    $subTb.Text = $email
-    $subTb.FontSize = 11.5
-    $subTb.Foreground = BrushFromHex "#A1A1AA"
-    $subTb.Margin = New-Object System.Windows.Thickness(16, 3, 6, 0)
-    $subTb.TextTrimming = [System.Windows.TextTrimming]::CharacterEllipsis
-    [void]$left.Children.Add($subTb)
+    $subTitle = if (
+      -not [string]::IsNullOrWhiteSpace([string]$acc.name) -and
+      [string]$acc.name -ne $label -and
+      [string]$acc.name -ne $email
+    ) { [string]$acc.name } else { "" }
+    if (-not [string]::IsNullOrWhiteSpace($subTitle)) {
+      $subTb = New-Object System.Windows.Controls.TextBlock
+      $subTb.Text = $subTitle
+      $subTb.FontSize = 11.5
+      $subTb.Foreground = BrushFromHex "#A1A1AA"
+      $subTb.Margin = New-Object System.Windows.Thickness(16, 3, 6, 0)
+      $subTb.TextTrimming = [System.Windows.TextTrimming]::CharacterEllipsis
+      [void]$left.Children.Add($subTb)
+    }
 
     $agyPending = ($isActive -and $null -ne $state -and [bool]$state.agyPendingResetCapture)
     $resetTb = New-Object System.Windows.Controls.TextBlock

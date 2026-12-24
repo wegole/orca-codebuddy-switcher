@@ -855,11 +855,13 @@ function isPlaceholderLabel(label: string | null | undefined, acc: AgyVaultAccou
 }
 
 export function getAgyDisplayLabel(acc: AgyVaultAccount): string {
+  const emailNorm = normalizeEmail(acc.email)
   const label = acc.label?.trim()
-  if (label) return label
+  if (label && normalizeEmail(label) !== emailNorm) return label
   const name = acc.name?.trim()
-  if (name) return name
-  return acc.email
+  if (name && normalizeEmail(name) !== emailNorm) return name
+  const local = acc.email.split('@')[0]?.trim()
+  return local || 'Antigravity 账号'
 }
 
 export async function readLiveAgyAuth(
